@@ -1,46 +1,55 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<aiml version="2.0">
-    <!-- Ask a question -->
+<aiml version="2.0" encoding="UTF-8">
+
     <category>
-        <pattern>ASK ME SOMETHING</pattern>
-        <template>Do you like pizza?</template>
+      <pattern>HELLO</pattern>
+      <template>
+        <random>
+          <li>Hello there!</li>
+          <li>Hi there!</li>
+          <li>Howdy!</li>
+          <li>Sup</li>
+          <li>What do you want?</li>
+        </random>
+      </template>
     </category>
-    
-    <!-- Context-specific responses to YES -->
+
     <category>
-        <pattern>YES</pattern>
-        <that>DO YOU LIKE PIZZA</that>
-        <template>Awesome! Pizza is the best!</template>
+        <pattern>LET US TALK ABOUT FOOD</pattern>
+        <template>
+            <set name="topic">FOOD</set>
+            Sounds delicious! What kind of food do you like?
+        </template>
     </category>
-    
-    <category>
-        <pattern>YES</pattern>
-        <that>DO YOU LIKE CATS</that>
-        <template>Cats are wonderful creatures!</template>
-    </category>
-    
-    <!-- Generic YES without context -->
-    <category>
-        <pattern>YES</pattern>
-        <template>Okay, yes to what?</template>
-    </category>
-    
-    <!-- Another question -->
-    <category>
-        <pattern>ASK ABOUT CATS</pattern>
-        <template>Do you like cats?</template>
-    </category>
-    
-    <!-- Chained conversation -->
-    <category>
-        <pattern>NO</pattern>
-        <that>DO YOU LIKE PIZZA</that>
-        <template>Oh, that's surprising! What do you like then?</template>
-    </category>
-    
+
+    <topic name="FOOD">
+        <category>
+            <pattern>I LIKE *</pattern>
+            <template>
+                I have never tried <star/>. Is it good?
+            </template>
+        </category>
+
+        <category>
+            <pattern>YES</pattern>
+            <that>I HAVE NEVER TRIED * IS IT GOOD</that>
+            <template>
+                Excellent, I will have to try it sometime.
+            </template>
+        </category>
+        
+        <category>
+            <pattern>WHAT ARE WE TALKING ABOUT</pattern>
+            <template>
+                We are talking about <get name="topic"/>.
+            </template>
+        </category>
+    </topic>
+
     <category>
         <pattern>I LIKE *</pattern>
-        <that>WHAT DO YOU LIKE THEN</that>
-        <template>Oh, <star/> is great too!</template>
+        <template>
+            <star/> is interesting.
+        </template>
     </category>
+
 </aiml>

@@ -1,47 +1,36 @@
 package main
 
 import (
-	"bufio"
-	"encoding/xml"
 	"fmt"
 	"io"
+	"math/rand"
 	"os"
 	"strings"
+	"time"
+	"encoding/xml"
 )
-
-// Root AIML Document
-type AIML struct {
-	XMLName xml.Name `xml:"aiml"`
-	Version string `xml:"version,attr"`
-	Categories []Category `xml:"category"`
-}
-
-// Category represents a single AIML Category (pattern-template pair)
-type Category struct {
-	Pattern string `xml:"pattern"`
-	That string `xml:"that,omitempty"`
-	Template Template `xml:"template"`
-}
-
-type Template struct {
-	Content string `xml:",innerxml"`
-}
 
 type Brain struct {
 	categories []Category
-	depth int // Track recursion depth (no infinite loops)
 	predicates map[string]string // Store bot predicates (variables)
+	botProperties map[string]string // Store bot specific properties
+	currentTopic string
 	lastResponse string // Store last bot response for <that> matching
 }
 
+
 func NewBrain() *Brain {
+	rand.Seed(time.Now().UnixNano())
+
 	return &Brain{
 		categories: make([]Category, 0),
-		depth: 0,
 		predicates: make(map[string]string),
+		botProperties: make(map[string]string),
+		currentTopic: "*",
 		lastResponse: "",
 	}
 }
+
 
 func (b *Brain) LoadAIML(filename string) error {
 	file, err := os.Open(filename)
@@ -61,122 +50,30 @@ func (b *Brain) LoadAIML(filename string) error {
 		return fmt.Errorf("failed to parse XML: %w", err)
 	}
 
-	b.categories = append(b.categories, aiml.Categories...)
+	// Add top-level categories
+	for _, cat := range aiml.TopLevelCategories {
+		cat.Topic = "*"
+		b.categories = append(b.categories, cat)
+	}
+
+	// Add topic-level categories
+	for _, topic := range aiml.Topics {
+		for _, cat := range topic.Categories {
+			cat.Topic = Normalize(topic.Name)
+			b.categories = append(b.categories, cat)
+		}
+	}
+
 	return nil
-}
-
-func Normalize(text string) string {
-	result := strings.ToUpper(strings.TrimSpace(text))
-
-	punctuation := []string{".", ",", "!", "?", ";", ":", "'", "\"", "-", "(", ")", "[", "]", "{", "}"}
-	for _, p := range punctuation {
-		result = strings.ReplaceAll(result, p, "")
-	}
-
-	for strings.Contains(result, "  ") {
-		result = strings.ReplaceAll(result, "  ", " ")
-	}
-
-	return strings.TrimSpace(result)
-}
-
-// Match Result holds pattern match info
-type MatchResult struct {
-	Matched bool
-	Stars []string // Captured wildcard values
-	Score int // Priority Score (match sorting)
-}
-
-func PatternMatch(pattern, input string) MatchResult {
-	patternWords := strings.Fields(pattern)
-	inputWords := strings.Fields(input)
-
-	result := MatchResult{
-		Matched: false,
-		Stars: make([]string, 0),
-		Score: 0,
-	}
-
-	//calc base score (higher == better match)
-	// Exact matches score highest
-	result.Score = len(patternWords) * 1000
-
-	matched, stars := matchWords(patternWords, inputWords)
-	if matched {
-		result.Matched = true
-		result.Stars = stars
-
-		// Adjust score based on wildcards
-		for _, word := range patternWords {
-			if word == "_" {
-				result.Score -= 100 // _ has lower priority
-			} else if word == "*" {
-				result.Score -= 200 // * has lowest priority
-			}
-		}
-	}
-
-	return result
-}
-
-// matchWords recursively matches pattern words against input words
-func matchWords (pattern, input []string) (bool, []string) {
-	stars := make([]string, 0)
-
-	// Base cases
-	if len(pattern) == 0 && len(input) == 0 {
-		return true, stars
-	}
-	if len(pattern) == 0 {
-		return false, stars
-	}
-
-	currentPattern := pattern[0]
-
-	// Handle Wildcards
-	if currentPattern == "*" || currentPattern == "_" {
-		// attempt matching wildcard with 0 or more words
-		for i := 0; i <= len(input); i++ {
-			if matched, remainingStars := matchWords(pattern[1:], input[i:]); matched {
-				// Capture wildcard value
-				captured := strings.Join(input[:i], " ")
-				return true, append([]string{captured}, remainingStars...)
-			}
-		}
-		return false, stars
-	}
-
-	// Exact word match
-	if len(input) > 0 && currentPattern == input[0] {
-		return matchWords(pattern[1:], input[1:])
-	}
-
-	return false, stars
 }
 
 func (b *Brain) Respond(input string) string {
 	response := b.respondWithDepth(input, 0)
 
 	// Strip XML from response (then store <that>)
-	b.lastResponse = stripXMLTags(response)
+	b.lastResponse = strings.TrimSpace(stripXMLTags(response))
 
 	return response
-}
-
-func stripXMLTags(text string) string {
-	result := text
-	for {
-		start := strings.Index(result, "<")
-		if start == -1 {
-			break
-		}
-		end := strings.Index(result[start:], ">")
-		if end == -1 {
-			break
-		}
-		result = result[:start] + result[start+end+1:]
-	}
-	return result
 }
 
 // respondWithDepth handles recursive SRAI calls with depth limiting
@@ -188,6 +85,7 @@ func (b *Brain) respondWithDepth(input string, depth int) string {
 
 	normalized := Normalize(input)
 	normalizedThat := Normalize(b.lastResponse)
+	normalizedTopic := Normalize(b.currentTopic)	
 
 	var bestMatch *Category
 	var bestResult MatchResult
@@ -195,11 +93,24 @@ func (b *Brain) respondWithDepth(input string, depth int) string {
 
 	for i := range b.categories {
 		cat := &b.categories[i]
+
+		// Topic must match first
+		catTopic := Normalize(cat.Topic)
+		if catTopic != normalizedTopic && catTopic != "*" {
+			continue
+		}
+
 		pattern := Normalize(cat.Pattern)
 		patternResult := PatternMatch(pattern, normalized)
-
 		if !patternResult.Matched {
 			continue
+		}
+
+		currentScore := patternResult.Score
+
+		// Topic match is more specific than wildcard topic
+		if catTopic != "*" {
+			currentScore += 10000
 		}
 
 		// check if <that> matches (if present in category)
@@ -212,11 +123,11 @@ func (b *Brain) respondWithDepth(input string, depth int) string {
 			}
 
 			// <that> matching gives higher priority
-			patternResult.Score += 10000
+			currentScore += 10000
 		}
 
-		if patternResult.Score > bestScore {
-			bestScore = patternResult.Score
+		if currentScore > bestScore {
+			bestScore = currentScore
 			bestMatch = cat
 			bestResult = patternResult
 		}
@@ -232,99 +143,25 @@ func (b *Brain) respondWithDepth(input string, depth int) string {
 
 // processTemplate processes template tags including <star/>, <srai>, <get>, <set>, and <condition>
 func (b *Brain) processTemplate(template string, stars []string, depth int) string {
+	// Processing order is important -> gotta handle the heirarchy properly
 	result := template
 
+	// First: Thinking and state changes (logic)
+	// result = b.processThink(result, stars, depth) // Not implemented
+	result = b.processSetTags(result, stars)
+
+	// Second: Structural changes: conditions, randoms
+	result = b.processConditions(result, stars, depth)
+	result = b.processRandom(result, stars, depth)
+
+	// Third: Substitutions
 	result = replaceStarTags(result, stars)
 	result = b.processGetTags(result)
-	result = b.processSetTags(result, stars)
-	result = b.processConditions(result, stars, depth)
+
+	// Lastly: Recursion
 	result = b.processSRAI(result, stars, depth)
 
 	return strings.TrimSpace(result)
-}
-
-// replaces <star/> tags with captured wildcard values
-func replaceStarTags(template string, stars []string) string {
-	result := template
-
-	// replace <star/> or <star /> with first captured wildcard
-	if len(stars) > 0 {
-		result = strings.ReplaceAll(result, "<star/>", stars[0])
-		result = strings.ReplaceAll(result, "<star />", stars[0])
-	}
-
-	for i, star := range stars {
-		idx := i + 1
-		result = strings.ReplaceAll(result, fmt.Sprintf(`<star index="%d"/>`, idx), star)
-		result = strings.ReplaceAll(result, fmt.Sprintf(`<star index="%d" />`, idx), star)
-	}
-
-	return result
-}
-
-// processSRAI finds and processes <srai> tags recursively
-func (b *Brain) processSRAI(template string, stars []string, depth int) string {
-	result := template
-
-	for {
-		start := strings.Index(result, "<srai>")
-		if start == -1 {
-			break;
-		}
-
-		end := strings.Index(result[start:], "</srai>")
-		if end == -1 {
-			break;
-		}
-		end += start
-
-		// Extract <srai> tag contents
-		sraiContent := result[start+6 : end]
-
-		// First replace any <star/> tags in SRAI content
-		sraiContent = replaceStarTags(sraiContent, stars)
-
-		// Recursively process through brain
-		sraiResponse := b.respondWithDepth(sraiContent, depth+1)
-
-		// Replace <srai>...</srai> with response
-		result = result[:start] + sraiResponse + result[end+7:]
-	}
-	return result
-}
-
-func (b *Brain) processGetTags(template string) string {
-	result := template
-
-	for {
-		start := strings.Index(result, "<get name=\"")
-		if start == -1 {
-			break
-		}
-
-		nameStart := start + 11
-		nameEnd := strings.Index(result[nameStart:], "\"")
-		if nameEnd == -1 {
-			break
-		}
-		nameEnd += nameStart
-
-		name := result[nameStart:nameEnd]
-
-		tagEnd := strings.Index(result[nameEnd:], "/>")
-		if tagEnd == -1 {
-			break
-		}
-		tagEnd += nameEnd + 2
-
-		value := b.predicates[name]
-		if value == "" {
-			value = "unknown"
-		}
-
-		result = result[:start] + value + result[tagEnd:]
-	}
-	return result
 }
 
 // processes <set name="x">value</set> tags
@@ -362,6 +199,11 @@ func (b *Brain) processSetTags(template string, stars []string) string {
 		value := result[contentStart:end]
 		value = replaceStarTags(value, stars)
 		value = strings.TrimSpace(value)
+
+		// Special handling for "topic"
+		if strings.ToLower(name) == "topic" {
+			b.currentTopic = Normalize(value)
+		}
 
 		b.predicates[name] = value
 
@@ -502,37 +344,157 @@ func (b *Brain) evalListCondition(conditionBlock string, stars []string, depth i
 	return ""
 }
 
-func main() {
-	brain := NewBrain()
+// processRandom finds and processes <random> tags
+func (b *Brain) processRandom(template string, stars []string, depth int) string {
+	result := template
 
-	err := brain.LoadAIML("example.aiml")
-	if err != nil {
-		fmt.Printf("Error loading AIML: %v\n", err)
-		return
-	}
-
-	fmt.Println("AIML Interpreter - Type 'quit' to exit")
-	scanner := bufio.NewScanner(os.Stdin)
-	
 	for {
-		fmt.Print("> ")
-		
-		if !scanner.Scan() {
+		start := strings.Index(result, "<random>")
+		if start == -1 {
 			break
 		}
 
-		input := scanner.Text()
+		end := strings.Index(result[start:], "</random>")
+		if end == -1 {
+			break
+		}
+		end += start
 
-		if strings.ToLower(strings.TrimSpace(input)) == "quit" {
+		// Extract <random> block contents
+		randomBlock := result[start+8:end]
+
+		liItems := make([]string, 0)
+		pos := 0
+		for {
+			liStart := strings.Index(randomBlock[pos:], "<li>")
+			if liStart == -1 {
+				break
+			}
+			liStart += pos
+
+			liEnd := strings.Index(randomBlock[liStart:], "</li>")
+			if liEnd == -1 {
+				break
+			}
+			liEnd += liStart
+
+			// Extract <li> content
+			liContent := randomBlock[liStart+4:liEnd]
+			liItems = append(liItems, liContent)
+
+			pos = liEnd + 5
+		}
+
+		var chosen string
+		if len(liItems) > 0 {
+			chosen = liItems[rand.Intn(len(liItems))]
+			// Process chosen item
+			chosen = b.processTemplate(chosen, stars, depth)
+		}
+
+		result = result[:start] + chosen + result[end+9:]
+	}
+
+	return result
+}
+
+// replaces <star/> tags with captured wildcard values
+func replaceStarTags(template string, stars []string) string {
+	result := template
+
+	// replace <star/> or <star /> with first captured wildcard
+	if len(stars) > 0 {
+		result = strings.ReplaceAll(result, "<star/>", stars[0])
+		result = strings.ReplaceAll(result, "<star />", stars[0])
+	}
+
+	for i, star := range stars {
+		idx := i + 1
+		result = strings.ReplaceAll(result, fmt.Sprintf(`<star index="%d"/>`, idx), star)
+		result = strings.ReplaceAll(result, fmt.Sprintf(`<star index="%d" />`, idx), star)
+	}
+
+	return result
+}
+
+func (b *Brain) processGetTags(template string) string {
+	result := template
+
+	for {
+		start := strings.Index(result, "<get name=\"")
+		if start == -1 {
 			break
 		}
 
-		response := brain.Respond(input)
-		fmt.Println(response)
-	}
+		nameStart := start + 11
+		nameEnd := strings.Index(result[nameStart:], "\"")
+		if nameEnd == -1 {
+			break
+		}
+		nameEnd += nameStart
 
-	if err := scanner.Err(); err != nil {
-		fmt.Printf("Error reading input: %v\n", err)
+		name := result[nameStart:nameEnd]
+
+		tagEnd := strings.Index(result[nameEnd:], "/>")
+		if tagEnd == -1 {
+			break
+		}
+		tagEnd += nameEnd + 2
+
+		value := b.predicates[name]
+		if value == "" {
+			value = "unknown"
+		}
+
+		result = result[:start] + value + result[tagEnd:]
 	}
+	return result
+}
+
+// processSRAI finds and processes <srai> tags recursively
+func (b *Brain) processSRAI(template string, stars []string, depth int) string {
+	result := template
+
+	for {
+		start := strings.Index(result, "<srai>")
+		if start == -1 {
+			break;
+		}
+
+		end := strings.Index(result[start:], "</srai>")
+		if end == -1 {
+			break;
+		}
+		end += start
+
+		// Extract <srai> tag contents
+		sraiContent := result[start+6 : end]
+
+		// First replace any <star/> tags in SRAI content
+		sraiContent = replaceStarTags(sraiContent, stars)
+
+		// Recursively process through brain
+		sraiResponse := b.respondWithDepth(sraiContent, depth+1)
+
+		// Replace <srai>...</srai> with response
+		result = result[:start] + sraiResponse + result[end+7:]
+	}
+	return result
+}
+
+func stripXMLTags(text string) string {
+	result := text
+	for {
+		start := strings.Index(result, "<")
+		if start == -1 {
+			break
+		}
+		end := strings.Index(result[start:], ">")
+		if end == -1 {
+			break
+		}
+		result = result[:start] + result[start+end+1:]
+	}
+	return result
 }
 
