@@ -34,23 +34,33 @@ func PatternMatch(pattern, input string) MatchResult {
 		Score: 0,
 	}
 
-	//calc base score (higher == better match)
-	// Exact matches score highest
-	result.Score = len(patternWords) * 1000
+	// Per-Word Scoring Logic
+	score := 0
 
+	for _, word := range patternWords {
+		switch {
+		case strings.HasPrefix(word, "$"):
+			score += 10 // Highest Priority
+		case word == "#":
+			score += 8
+		case word == "_":
+			score += 6
+		case word == "^":
+			score += 2
+		case word == "*":
+			score += 1 // Lowest priority
+		default:
+			score += 4 // Normal word priority
+		}
+	}
+	result.Score = score
+	
 	matched, stars := matchWords(patternWords, inputWords)
 	if matched {
 		result.Matched = true
 		result.Stars = stars
-
-		// Adjust score based on wildcards
-		for _, word := range patternWords {
-			if word == "_" {
-				result.Score -= 100 // _ has lower priority
-			} else if word == "*" {
-				result.Score -= 200 // * has lowest priority
-			}
-		}
+	} else {
+		result.Score = -1
 	}
 
 	return result
@@ -58,37 +68,43 @@ func PatternMatch(pattern, input string) MatchResult {
 
 // matchWords recursively matches pattern words against input words
 func matchWords (pattern, input []string) (bool, []string) {
-	stars := make([]string, 0)
-
-	// Base cases
-	if len(pattern) == 0 && len(input) == 0 {
-		return true, stars
-	}
 	if len(pattern) == 0 {
-		return false, stars
+		return len(input) == 0, []string{}
 	}
 
 	currentPattern := pattern[0]
+	wordToMatch := currentPattern
 
-	// Handle Wildcards
-	if currentPattern == "*" || currentPattern == "_" {
-		// attempt matching wildcard with 0 or more words
-		for i := 0; i <= len(input); i++ {
+	if strings.HasPrefix(currentPattern, "$") {
+		wordToMatch = currentPattern[1:]
+	}
+
+	if currentPattern == "_" || currentPattern == "*" {
+		// match ONE or MORE words
+		if len(input) == 0 {
+			return false, nil
+		}
+		for i := 1; i <= len(input); i++ {
 			if matched, remainingStars := matchWords(pattern[1:], input[i:]); matched {
-				// Capture wildcard value
 				captured := strings.Join(input[:i], " ")
 				return true, append([]string{captured}, remainingStars...)
 			}
 		}
-		return false, stars
+	} else if currentPattern == "^" || currentPattern == "#" {
+		for i := 0; i <= len(input); i++ {
+			if matched, remainingStars := matchWords(pattern[1:], input[i:]); matched {
+				captured := strings.Join(input[:i], " ")
+				return true, append([]string{captured}, remainingStars...)
+			}
+		}
 	}
 
-	// Exact word match
-	if len(input) > 0 && currentPattern == input[0] {
+	// Exact Word Match
+	if len(input) > 0 && wordToMatch == input[0] {
 		return matchWords(pattern[1:], input[1:])
 	}
 
-	return false, stars
+	return false, []string{}
 }
 
 func CleanWhitespace(text string) string {

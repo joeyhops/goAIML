@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"path/filepath"
 	"fmt"
 	"io"
 	"os"
@@ -12,10 +14,18 @@ type Brain struct {
 	categories []Category
 	predicates map[string]string // Store bot predicates (variables)
 	botProperties map[string]string // Store bot specific properties
+	maps map[string]map[string]string // mapName -> key -> value
 	currentTopic string
 	lastResponse string // Store last bot response for <that> matching
 }
 
+type processCtx struct {
+	Brain *Brain
+	PatternStars []string
+	ThatStars []string
+	TopicStars []string
+	Depth int
+}
 
 func NewBrain() *Brain {
 	botProps := make(map[string]string)
@@ -23,16 +33,52 @@ func NewBrain() *Brain {
 	botProps["master"] = "JoeyHops"
 	botProps["version"] = "0.0.1-alpha"
 	botProps["location"] = "UrMoms"
+	botProps["nullstar"] = "unknown"
 
 	return &Brain{
 		categories: make([]Category, 0),
 		predicates: make(map[string]string),
 		botProperties: botProps,
+		maps: make(map[string]map[string]string),
 		currentTopic: "*",
 		lastResponse: "",
 	}
 }
 
+func (b *Brain) LoadMap(filename string) error {
+	file, err := os.Open(filename)
+	if err != nil {
+		return fmt.Errorf("failed to open map file '%s': %w", filename, err)
+	}
+	defer file.Close()
+
+	mapName := strings.TrimSuffix(filepath.Base(filename), filepath.Ext(filename))
+	mapName = strings.ToUpper(mapName)
+
+	if _, ok := b.maps[mapName]; !ok {
+		b.maps[mapName] = make(map[string]string)
+	}
+
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		line := scanner.Text()
+		parts := strings.SplitN(line, ":", 2)
+		if len(parts) == 2 {
+			key := strings.ToUpper(strings.TrimSpace(parts[0]))
+			value := strings.TrimSpace(parts[1])
+			if key != "" {
+				b.maps[mapName][key] = value
+			}
+		}
+	}
+
+	if err := scanner.Err(); err != nil {
+		return fmt.Errorf("error reading map file '%s': %w", filename, err)
+	}
+
+	fmt.Printf("Loaded map '%s' with %d entries.\n", mapName, len(b.maps[mapName]))
+	return nil
+}
 
 func (b *Brain) LoadAIML(filename string) error {
 	file, err := os.Open(filename)
@@ -91,6 +137,9 @@ func (b *Brain) respondWithDepth(input string, depth int) string {
 
 	var bestMatch *Category
 	var bestResult MatchResult
+	var bestThatStars []string
+	var bestTopicStars []string
+
 	bestScore := -1
 
 	for i := range b.categories {
@@ -98,7 +147,8 @@ func (b *Brain) respondWithDepth(input string, depth int) string {
 
 		// Topic must match first
 		catTopic := Normalize(cat.Topic)
-		if catTopic != normalizedTopic && catTopic != "*" {
+		topicResult := PatternMatch(catTopic, normalizedTopic)
+		if !topicResult.Matched {
 			continue
 		}
 
@@ -115,6 +165,7 @@ func (b *Brain) respondWithDepth(input string, depth int) string {
 			currentScore += 10000
 		}
 
+		var currentThatStars []string
 		// check if <that> matches (if present in category)
 		if cat.That != "" {
 			thatPattern := Normalize(cat.That)
@@ -126,12 +177,15 @@ func (b *Brain) respondWithDepth(input string, depth int) string {
 
 			// <that> matching gives higher priority
 			currentScore += 10000
+			currentThatStars = thatResult.Stars
 		}
 
 		if currentScore > bestScore {
 			bestScore = currentScore
 			bestMatch = cat
 			bestResult = patternResult
+			bestThatStars = currentThatStars
+			bestTopicStars = topicResult.Stars
 		}
 	}
 
@@ -139,17 +193,25 @@ func (b *Brain) respondWithDepth(input string, depth int) string {
 		return "I do not understand."
 	}
 
+	ctx := &processCtx{
+		Brain: b,
+		PatternStars: bestResult.Stars,
+		ThatStars: bestThatStars,
+		TopicStars: bestTopicStars,
+		Depth: depth,
+	}
+
 	// process template with captured wildcards
-	return b.processTemplate(bestMatch.Template.Nodes, bestResult.Stars, depth)
+	return b.processTemplate(bestMatch.Template.Nodes, ctx)
 }
 
 // processTemplate processes template tags including <star/>, <srai>, <get>, <set>, and <condition>
-func (b *Brain) processTemplate(nodes []AIMLNode, stars []string, depth int) string {
+func (b *Brain) processTemplate(nodes []AIMLNode, ctx *processCtx) string {
 	var responseBuilder strings.Builder
 
 	for _, node := range nodes {
 		// Nodes process themselves :3
-		responseBuilder.WriteString(node.Process(b, stars))
+		responseBuilder.WriteString(node.Process(ctx))
 	}
 
 	return CleanWhitespace(responseBuilder.String())

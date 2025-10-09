@@ -11,7 +11,7 @@ import (
 // AIMLNode is the base interface that processed template nodes must satisfy
 // The context holds dynamic data needed for processing, such as stars/wildcards
 type AIMLNode interface {
-	Process(b *Brain, stars []string) string
+	Process(ctx *processCtx) string
 }
 
 // TextNode represents plain text content in tempalte
@@ -19,7 +19,7 @@ type TextNode struct {
 	Text string
 }
 
-func (n *TextNode) Process(b *Brain, stars []string) string {
+func (n *TextNode) Process(ctx *processCtx) string {
 	return n.Text
 }
 
@@ -28,12 +28,52 @@ type ThinkNode struct {
 	Children []AIMLNode
 }
 
-func (n *ThinkNode) Process(b *Brain, stars []string) string {
+func (n *ThinkNode) Process(ctx *processCtx) string {
 	for _, child := range n.Children {
-		child.Process(b, stars)
+		child.Process(ctx)
 	}
 	// Return empty string
 	return ""
+}
+
+// ThatStarNode represents <thatstar/> tag
+type ThatStarNode struct {
+	Index int
+}
+
+func (n *ThatStarNode) Process(ctx *processCtx) string {
+	stars := ctx.ThatStars
+	var starVal string
+	if n.Index > 0 && n.Index <= len(stars) {
+		starVal = stars[n.Index-1]
+	} else if len(stars) > 0 {
+		starVal = stars[0]
+	}
+
+	if starVal == "" {
+		return ctx.Brain.botProperties["nullstar"]
+	}
+	return starVal
+}
+
+// TopicStarNode represents <topicstar/> tag
+type TopicStarNode struct {
+	Index int
+}
+
+func (n *TopicStarNode) Process(ctx *processCtx) string {
+	stars := ctx.TopicStars
+	var starVal string
+	if n.Index > 0 && n.Index <= len(stars) {
+		starVal = stars[n.Index-1]
+	} else if len(stars) > 0 {
+		starVal = stars[0]
+	}
+
+	if starVal == "" {
+		return ctx.Brain.botProperties["nullstar"]
+	}
+	return starVal
 }
 
 // StarNode represents a <star /> tag
@@ -41,15 +81,19 @@ type StarNode struct {
 	Index int // 1-based index
 }
 
-func (n *StarNode) Process(b *Brain, stars []string) string {
+func (n *StarNode) Process(ctx *processCtx) string {
+	stars := ctx.PatternStars
+	var starVal string
 	if n.Index > 0 && n.Index <= len(stars) {
-		return stars[n.Index-1]
+		starVal = stars[n.Index-1]
+	} else if len(stars) > 0 {
+		starVal = stars[0]
 	}
-	// Default to first star if index is invalid or 0 (i.e. bare <star/>)
-	if len(stars) > 0 {
-		return stars[0]
+
+	if starVal == "" {
+		return ctx.Brain.botProperties["nullstar"]
 	}
-	return ""
+	return starVal
 }
 
 // SraiNode represents <srai> tag. Contains child nodes
@@ -57,26 +101,26 @@ type SraiNode struct {
 	Children []AIMLNode
 }
 
-func (n *SraiNode) Process(b *Brain, stars []string) string {
+func (n *SraiNode) Process(ctx *processCtx) string {
 	// Process children to resolve content of srai tag
 	var sraiContentBuilder strings.Builder
 	for _, child := range n.Children {
-		sraiContentBuilder.WriteString(child.Process(b, stars))
+		sraiContentBuilder.WriteString(child.Process(ctx))
 	}
 	sraiContent := sraiContentBuilder.String()
 
 	// Pass resolved content back to brain for new response
 	// Use brains recursive responding method
 	// NOTE: Placehold depth used
-	return b.respondWithDepth(sraiContent, 1)
+	return ctx.Brain.respondWithDepth(sraiContent, ctx.Depth+1)
 }
 
 type BotNode struct {
 	Name string
 }
 
-func (n *BotNode) Process(b *Brain, stars []string) string {
-	if val, ok := b.botProperties[n.Name]; ok {
+func (n *BotNode) Process(ctx *processCtx) string {
+	if val, ok := ctx.Brain.botProperties[n.Name]; ok {
 		return val
 	}
 	return "unknown"
@@ -87,8 +131,8 @@ type GetNode struct {
 	Name string
 }
 
-func (n *GetNode) Process(b *Brain, stars []string) string {
-	if val, ok := b.predicates[n.Name]; ok {
+func (n *GetNode) Process(ctx *processCtx) string {
+	if val, ok := ctx.Brain.predicates[n.Name]; ok {
 		return val
 	}
 	return "unknown"
@@ -100,17 +144,17 @@ type SetNode struct {
 	Children []AIMLNode
 }
 
-func (n *SetNode) Process(b *Brain, stars []string) string {
+func (n *SetNode) Process(ctx *processCtx) string {
 	var valBuilder strings.Builder
 	for _, child := range n.Children {
-		valBuilder.WriteString(child.Process(b, stars))
+		valBuilder.WriteString(child.Process(ctx))
 	}
 	val := strings.TrimSpace(valBuilder.String())
 
 	if strings.ToLower(n.Name) == "topic" {
-		b.currentTopic = Normalize(val)
+		ctx.Brain.currentTopic = Normalize(val)
 	}
-	b.predicates[n.Name] = val
+	ctx.Brain.predicates[n.Name] = val
 
 	return val
 }
@@ -119,7 +163,7 @@ type RandomNode struct {
 	ListItems [][]AIMLNode
 }
 
-func (n *RandomNode) Process(b *Brain, stars []string) string {
+func (n *RandomNode) Process(ctx *processCtx) string {
 	if len(n.ListItems) == 0 {
 		return ""
 	}
@@ -129,7 +173,7 @@ func (n *RandomNode) Process(b *Brain, stars []string) string {
 
 	var resultBuilder strings.Builder
 	for _, node := range chosenItem {
-		resultBuilder.WriteString(node.Process(b, stars))
+		resultBuilder.WriteString(node.Process(ctx))
 	}
 
 	return resultBuilder.String()
@@ -152,15 +196,15 @@ type ConditionNode struct {
 	ListItems []ConditionListItem
 }
 
-func (n *ConditionNode) Process(b *Brain, stars []string) string {
+func (n *ConditionNode) Process(ctx *processCtx) string {
 	// Simple Condition Handling
 	// Value is set in condition tag
 	if n.Value != "" {
-		predicateValue := b.predicates[n.Name]
+		predicateValue := ctx.Brain.predicates[n.Name]
 		if predicateValue == n.Value {
 			var resultBuilder strings.Builder
 			for _, node := range n.Children {
-				resultBuilder.WriteString(node.Process(b, stars))
+				resultBuilder.WriteString(node.Process(ctx))
 			}
 			return resultBuilder.String()
 		}
@@ -168,13 +212,13 @@ func (n *ConditionNode) Process(b *Brain, stars []string) string {
 	}
 
 	// Block Condition Handling
-	predicateValue := b.predicates[n.Name]
+	predicateValue := ctx.Brain.predicates[n.Name]
 	for _, item := range n.ListItems {
 		// An <li> with no value is the default case (always matches)
 		if item.Value == "" {
 			var resultsBuilder strings.Builder
 			for _, node := range item.Children {
-				resultsBuilder.WriteString(node.Process(b, stars))
+				resultsBuilder.WriteString(node.Process(ctx))
 			}
 			return resultsBuilder.String()
 		}
@@ -183,12 +227,39 @@ func (n *ConditionNode) Process(b *Brain, stars []string) string {
 		if predicateValue == item.Value {
 			var resultsBuilder strings.Builder
 			for _, node := range item.Children {
-				resultsBuilder.WriteString(node.Process(b, stars))
+				resultsBuilder.WriteString(node.Process(ctx))
 			}
 			return resultsBuilder.String()
 		}
 	}
 	return "" // No <li>'s matched'
+}
+
+// MapNode represents a <map name="...">...</map> tag for knowledge lookups
+type MapNode struct {
+	Name string
+	Children []AIMLNode
+}
+
+func (n *MapNode) Process(ctx *processCtx) string {
+	// 1. Process the children to resolve the key
+	// Key might be <star/>, <get/>, or a regular pattern
+	var keyBuilder strings.Builder
+	for _, child := range n.Children {
+		keyBuilder.WriteString(child.Process(ctx))
+	}
+	key := strings.TrimSpace(keyBuilder.String())
+
+	// 2. Loop up key in the specified map
+	mapName := strings.ToUpper(n.Name)
+	if brainMap, ok := ctx.Brain.maps[mapName]; ok {
+		if value, ok := brainMap[key]; ok {
+			return value
+		}
+	}
+
+	// 3. Return default value if not found
+	return "unknown"
 }
 
 // Root AIML Document
@@ -257,6 +328,24 @@ func parseAIMLNodes(d *xml.Decoder, stopTag string) ([]AIMLNode, error) {
 				node = &StarNode{Index: index}
 				// <star/> is self-closing, consume EndElement token immediate
 				d.Token()
+			case "thatstar":
+				index := 1
+				for _, attr := range tok.Attr {
+					if attr.Name.Local == "index" {
+						fmt.Sscanf(attr.Value, "%d", &index)
+					}
+				}
+				node = &ThatStarNode{Index: index}
+				d.Token()
+			case "topicstar":
+				index := 1
+				for _, attr := range tok.Attr {
+					if attr.Name.Local == "index" {
+						fmt.Sscanf(attr.Value, "%d", &index)
+					}
+				}
+				node = &TopicStarNode{Index: index}
+				d.Token()
 			case "srai":
 				children, pErr := parseAIMLNodes(d, "srai")
 				node, parseErr = &SraiNode{Children: children}, pErr
@@ -282,6 +371,15 @@ func parseAIMLNodes(d *xml.Decoder, stopTag string) ([]AIMLNode, error) {
 				node, parseErr = parseRandom(d, tok)
 			case "condition":
 				node, parseErr = parseCondition(d, tok)
+			case "map":
+				var name string
+				for _, attr := range tok.Attr {
+					if attr.Name.Local == "name" {
+						name = attr.Value
+					}
+				}
+				children, pErr := parseAIMLNodes(d, "map")
+				node, parseErr = &MapNode{Name: name, Children: children}, pErr
 			case "think":
 				children, pErr := parseAIMLNodes(d, "think")
 				node, parseErr = &ThinkNode{Children: children}, pErr

@@ -8,18 +8,27 @@ import (
 )
 
 func main() {
+	if len(os.Args) < 2 {
+		fmt.Println("Usage: go run . <path_to_aiml_file> [map_file]")
+		os.Exit(1)
+	}
+	aimlFile := os.Args[1]
+	mapFile := os.Args[2]
+
 	brain := NewBrain()
 
-	err := brain.LoadAIML("test_bot_props.aiml")
-	if err != nil {
-		fmt.Printf("Error loading AIML: %v\n", err)
-
-		fmt.Println("Creating a dummy 'example.aiml'. Please populate it.")
-		os.WriteFile("example.aiml", []byte("<aiml version=\"2.0\"></aiml>"), 0644)
+	if err := brain.LoadMap(mapFile); err != nil {
+		fmt.Printf("Error loading map file '%s': %v.\n", mapFile, err)
 		return
 	}
 
-	fmt.Printf("Loaded %d categories.\n", len(brain.categories))
+	err := brain.LoadAIML(aimlFile)
+	if err != nil {
+		fmt.Printf("Error loading AIML file '%s': %v\n", aimlFile, err)
+		return
+	}
+
+	fmt.Printf("Loaded %d categories from %s.\n", len(brain.categories), aimlFile)
 	fmt.Println("AIML Interpreter - Type 'quit' to exit")
 
 	scanner := bufio.NewScanner(os.Stdin)
