@@ -10,7 +10,7 @@ import (
 func main() {
 	brain := NewBrain()
 
-	err := brain.LoadAIML("example.aiml")
+	err := brain.LoadAIML("test_bot_props.aiml")
 	if err != nil {
 		fmt.Printf("Error loading AIML: %v\n", err)
 

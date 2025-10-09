@@ -23,6 +23,19 @@ func (n *TextNode) Process(b *Brain, stars []string) string {
 	return n.Text
 }
 
+// ThinkNode represents a <think> tag. Processes child nodes but produces no output
+type ThinkNode struct {
+	Children []AIMLNode
+}
+
+func (n *ThinkNode) Process(b *Brain, stars []string) string {
+	for _, child := range n.Children {
+		child.Process(b, stars)
+	}
+	// Return empty string
+	return ""
+}
+
 // StarNode represents a <star /> tag
 type StarNode struct {
 	Index int // 1-based index
@@ -56,6 +69,17 @@ func (n *SraiNode) Process(b *Brain, stars []string) string {
 	// Use brains recursive responding method
 	// NOTE: Placehold depth used
 	return b.respondWithDepth(sraiContent, 1)
+}
+
+type BotNode struct {
+	Name string
+}
+
+func (n *BotNode) Process(b *Brain, stars []string) string {
+	if val, ok := b.botProperties[n.Name]; ok {
+		return val
+	}
+	return "unknown"
 }
 
 // GetNode represents <get name="..."/> tag
@@ -258,6 +282,18 @@ func parseAIMLNodes(d *xml.Decoder, stopTag string) ([]AIMLNode, error) {
 				node, parseErr = parseRandom(d, tok)
 			case "condition":
 				node, parseErr = parseCondition(d, tok)
+			case "think":
+				children, pErr := parseAIMLNodes(d, "think")
+				node, parseErr = &ThinkNode{Children: children}, pErr
+			case "bot":
+				var name string
+				for _, attr := range tok.Attr {
+					if attr.Name.Local == "name" {
+						name = attr.Value
+					}
+				}
+				node = &BotNode{Name: name}
+				d.Token() // Consume EndElement, <bot /> is self-closing 
 			default:
 				node = &TextNode{Text: fmt.Sprintf("<%s>", tok.Name.Local)}
 				d.Token() // Consume EndElement

@@ -1,0 +1,36 @@
+<aiml version="2.0" encoding="UTF-8">
+
+    <category>
+        <pattern>WHAT IS YOUR NAME</pattern>
+        <template>
+            My name is <bot name="name"/>.
+        </template>
+    </category>
+
+    <category>
+        <pattern>WHO MADE YOU</pattern>
+        <template>
+            I was created by a <bot name="master"/>.
+        </template>
+    </category>
+
+    <category>
+        <pattern>REMEMBER THAT MY FAVORITE COLOR IS *</pattern>
+        <template>
+            <think>
+                <set name="favecolor"><star/></set>
+            </think>
+            Okay, I will remember that.
+        </template>
+    </category>
+
+    <category>
+        <pattern>WHAT IS MY FAVORITE COLOR</pattern>
+        <template>
+            <condition name="favecolor">
+                <li>Your favorite color is <get name="favecolor"/>.</li>
+            </condition>
+        </template>
+    </category>
+
+</aiml>

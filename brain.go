@@ -3,10 +3,8 @@ package main
 import (
 	"fmt"
 	"io"
-	"math/rand"
 	"os"
 	"strings"
-	"time"
 	"encoding/xml"
 )
 
@@ -20,12 +18,16 @@ type Brain struct {
 
 
 func NewBrain() *Brain {
-	rand.Seed(time.Now().UnixNano())
+	botProps := make(map[string]string)
+	botProps["name"] = "HAL"
+	botProps["master"] = "JoeyHops"
+	botProps["version"] = "0.0.1-alpha"
+	botProps["location"] = "UrMoms"
 
 	return &Brain{
 		categories: make([]Category, 0),
 		predicates: make(map[string]string),
-		botProperties: make(map[string]string),
+		botProperties: botProps,
 		currentTopic: "*",
 		lastResponse: "",
 	}
