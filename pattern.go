@@ -91,3 +91,14 @@ func matchWords (pattern, input []string) (bool, []string) {
 	return false, stars
 }
 
+func CleanWhitespace(text string) string {
+	// Replace newlines and tabs with spaces
+	result := strings.ReplaceAll(text, "\n", " ")
+	result = strings.ReplaceAll(result, "\t", " ")
+
+	for strings.Contains(result, "  ") {
+		result = strings.ReplaceAll(result, "  ", " ")
+	}
+
+	return strings.TrimSpace(result)
+}
