@@ -195,23 +195,31 @@ type Template struct {
 }
 
 func (t *Template) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
-	t.Nodes = []AIMLNode{}
+	nodes, err := parseAIMLNodes(d, start.Name.Local)
+	if err != nil {
+		return err
+	}
+	t.Nodes = nodes
+	return nil
+}
+
+func parseAIMLNodes(d *xml.Decoder, stopTag string) ([]AIMLNode, error) {
+	nodes := []AIMLNode{}
 	for {
 		token, err := d.Token()
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		switch tok := token.(type) {
 		case xml.StartElement:
-			// Recursively parse children for container tags
-			children, err := parseChildren(d, tok)
-			if err != nil {
-				return err
-			}
+			// create appropriate node for each element start tag
+			// If the node is a container, recursively calls back into here
+			var node AIMLNode
+			var parseErr error
 
 			// Create node type based on tag name
 			switch tok.Name.Local {
@@ -222,9 +230,12 @@ func (t *Template) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 						fmt.Sscanf(attr.Value, "%d", &index)
 					}
 				}
-				t.Nodes = append(t.Nodes, &StarNode{Index: index})
+				node = &StarNode{Index: index}
+				// <star/> is self-closing, consume EndElement token immediate
+				d.Token()
 			case "srai":
-				t.Nodes = append(t.Nodes, &SraiNode{Children: children})
+				children, pErr := parseAIMLNodes(d, "srai")
+				node, parseErr = &SraiNode{Children: children}, pErr
 			case "get":
 				var name string
 				for _, attr := range tok.Attr {
@@ -232,7 +243,8 @@ func (t *Template) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 						name = attr.Value
 					}
 				}
-				t.Nodes = append(t.Nodes, &GetNode{Name: name})
+				node = &GetNode{Name: name}
+				d.Token() // consume EndElement
 			case "set":
 				var name string
 				for _, attr := range tok.Attr {
@@ -240,38 +252,37 @@ func (t *Template) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 						name = attr.Value
 					}
 				}
-				t.Nodes = append(t.Nodes, &SetNode{Name: name, Children: children})
+				children, pErr := parseAIMLNodes(d, "set")
+				node, parseErr = &SetNode{Name: name, Children: children}, pErr
 			case "random":
-				node, err := parseRandom(d, tok)
-				if err != nil {
-					return err
-				}
-				t.Nodes = append(t.Nodes, node)
-
+				node, parseErr = parseRandom(d, tok)
 			case "condition":
-				node, err := parseCondition(d, tok)
-				if err != nil {
-					return err
-				}
-				t.Nodes = append(t.Nodes, node)
+				node, parseErr = parseCondition(d, tok)
 			default:
-				t.Nodes = append(t.Nodes, &TextNode{Text: fmt.Sprintf("<%s>", tok.Name.Local)})
+				node = &TextNode{Text: fmt.Sprintf("<%s>", tok.Name.Local)}
+				d.Token() // Consume EndElement
 			}
+
+			if parseErr != nil {
+				return nil, parseErr
+			}
+			nodes = append(nodes, node)
 
 		case xml.CharData:
 			text := string(tok)
+			// Keep tree clean by trimming out whitespace only nodes
 			if strings.TrimSpace(text) != "" {
-				t.Nodes = append(t.Nodes, &TextNode{Text: text})
+				nodes = append(nodes, &TextNode{Text: text})
 			}
 
 		case xml.EndElement:
 			// If we've reached the end of our template tag then we're done
-			if (tok.Name.Local == start.Name.Local) {
-				return nil
+			if tok.Name.Local == stopTag {
+				return nodes, nil
 			}
 		}
 	}
-	return nil
+	return nodes, nil
 }
 
 // parseChildren is a recursive helper for parsing nodes inside a container tag
@@ -352,7 +363,7 @@ func parseRandom(d *xml.Decoder, start xml.StartElement) (*RandomNode, error) {
 		switch tok := token.(type) {
 		case xml.StartElement:
 			if tok.Name.Local == "li" {
-				children, err := parseChildren(d, tok)
+				children, err := parseAIMLNodes(d, "li")
 				if err != nil {
 					return nil, err
 				}
@@ -384,7 +395,7 @@ func parseCondition(d *xml.Decoder, start xml.StartElement) (*ConditionNode, err
 
 	// If it's simple, we only need to parse it's children before returning
 	if hasSimpleValue {
-		children, err := parseChildren(d, start)
+		children, err := parseAIMLNodes(d, "condition")
 		if err != nil {
 			return nil, err
 		}
@@ -410,7 +421,7 @@ func parseCondition(d *xml.Decoder, start xml.StartElement) (*ConditionNode, err
 					}
 				}
 
-				children, err := parseChildren(d, tok)
+				children, err := parseAIMLNodes(d, "li")
 				if err != nil {
 					return nil, err
 				}
