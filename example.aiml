@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<aiml version="2.0">
+    <!-- Ask a question -->
+    <category>
+        <pattern>ASK ME SOMETHING</pattern>
+        <template>Do you like pizza?</template>
+    </category>
+    
+    <!-- Context-specific responses to YES -->
+    <category>
+        <pattern>YES</pattern>
+        <that>DO YOU LIKE PIZZA</that>
+        <template>Awesome! Pizza is the best!</template>
+    </category>
+    
+    <category>
+        <pattern>YES</pattern>
+        <that>DO YOU LIKE CATS</that>
+        <template>Cats are wonderful creatures!</template>
+    </category>
+    
+    <!-- Generic YES without context -->
+    <category>
+        <pattern>YES</pattern>
+        <template>Okay, yes to what?</template>
+    </category>
+    
+    <!-- Another question -->
+    <category>
+        <pattern>ASK ABOUT CATS</pattern>
+        <template>Do you like cats?</template>
+    </category>
+    
+    <!-- Chained conversation -->
+    <category>
+        <pattern>NO</pattern>
+        <that>DO YOU LIKE PIZZA</that>
+        <template>Oh, that's surprising! What do you like then?</template>
+    </category>
+    
+    <category>
+        <pattern>I LIKE *</pattern>
+        <that>WHAT DO YOU LIKE THEN</that>
+        <template>Oh, <star/> is great too!</template>
+    </category>
+</aiml>
