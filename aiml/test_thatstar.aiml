@@ -1,0 +1,42 @@
+<aiml version="2.0" encoding="UTF-8">
+
+    <category>
+        <pattern>REMEMBER THE PHRASE *</pattern>
+        <template>Okay, I will remember <star/>.</template>
+    </category>
+
+    <category>
+        <pattern>WHAT WAS THE SECOND WORD</pattern>
+        <that>OKAY I WILL REMEMBER * * *</that>
+        <template>
+            The second word you asked me to remember was <thatstar index="2"/>.
+        </template>
+    </category>
+
+    <category>
+        <pattern>WHAT WAS THE WHOLE PHRASE</pattern>
+        <that>OKAY I WILL REMEMBER *</that>
+        <template>
+            The whole phrase was "<thatstar/>".
+        </template>
+    </category>
+
+    <!-- For Topicstar -->
+    <category>
+        <pattern>LET US DISCUSS PLANETS LIKE *</pattern>
+        <template>
+            <think><set name="topic">PLANETS LIKE <star/></set></think>
+            Okay, we are now discussing planets like <star/>. Ask me about the current topic.
+        </template>
+    </category>
+
+    <topic name="PLANETS LIKE *">
+        <category>
+            <pattern>WHAT IS THE CURRENT TOPIC</pattern>
+            <template>
+                The topic is about planets like <topicstar/>.
+            </template>
+        </category>
+    </topic>
+
+</aiml>

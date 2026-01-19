@@ -1,0 +1,55 @@
+<aiml version="2.0" encoding="UTF-8">
+
+    <category>
+        <pattern>I LIKE <set>fruits</set></pattern>
+        <template>
+            I hear <star/>'s are very healthy.
+        </template>
+    </category>
+
+    <category>
+        <pattern>IS * A FRUIT</pattern>
+        <template>
+            Yes, I believe <star/> is a fruit.
+        </template>
+    </category>
+
+    <category>
+        <pattern>IS * A VEGETABLE</pattern>
+        <template>
+            No, <star/> is not a vegetable, it's a Fruit.
+        </template>
+    </category>
+
+    <category>
+        <pattern>My favorite color is <set>colors</set></pattern>
+        <template><star/> is a beautiful color.</template>
+    </category>
+
+    <!-- Test 2: Multi-word set matching -->
+    <category>
+        <pattern>I see the color <set>colors</set></pattern>
+        <template>Yes, I see the <star/> too.</template>
+    </category>
+
+    <!-- Test 3: Priority check -> _ should beat <set> -->
+    <category>
+        <pattern>_ IS A NICE COLOR</pattern>
+        <template>Matched with underscore (_).</template>
+    </category>
+    <category>
+        <pattern><set>colors</set> IS A NICE COLOR</pattern>
+        <template>Matched with set.</template>
+    </category>
+    
+    <!-- Test 4: Priority check -> <set> should beat * -->
+    <category>
+        <pattern>* IS A COOL COLOR</pattern>
+        <template>Matched with star (*).</template>
+    </category>
+    <category>
+        <pattern><set>colors</set> IS A COOL COLOR</pattern>
+        <template>Matched with set.</template>
+    </category>
+    
+</aiml>

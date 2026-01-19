@@ -1,0 +1,32 @@
+<aiml version="2.0" encoding="UTF-8">
+
+    <category>
+        <pattern>HELLO</pattern>
+        <template>Hi there! What can I do for you?</template>
+    </category>
+
+    <category>
+        <pattern>WHAT DID I JUST SAY</pattern>
+        <template>You just said, "<request index="1"/>".</template>
+    </category>
+
+    <category>
+        <pattern>WHAT DID YOU SAY BEFORE THAT</pattern>
+        <template>Before that, I said, "<response index="2"/>".</template>
+    </category>
+    
+    <category>
+        <pattern>ECHO</pattern>
+        <template>
+            The last thing you said was "<request index="1"/>". The last thing I said was "<response index="1"/>". The thing you said before that was "<request index="2"/>".
+        </template>
+    </category>
+
+    <category>
+        <pattern>WHAT WAS THE FIRST THING I SAID</pattern>
+        <template>
+            I can't remember that far back, but the second-to-last thing you said was "<request index="2"/>".
+        </template>
+    </category>
+
+</aiml>

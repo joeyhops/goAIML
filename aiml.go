@@ -115,6 +115,36 @@ func (n *SraiNode) Process(ctx *processCtx) string {
 	return ctx.Brain.respondWithDepth(sraiContent, ctx.Depth+1)
 }
 
+type RequestNode struct {
+	Index int // 1-based index
+}
+
+func (n *RequestNode) Process(ctx *processCtx) string {
+	sliceIndex := n.Index - 1
+
+	// check history bounds
+	if sliceIndex >= 0 && sliceIndex < len(ctx.Brain.requestHistory) {
+		return ctx.Brain.requestHistory[sliceIndex]
+	}
+
+	return "unknown"
+}
+
+type ResponseNode struct {
+	Index int // 1-based index
+}
+
+func (n *ResponseNode) Process(ctx *processCtx) string {
+	sliceIndex := n.Index - 1
+
+	// check history bounds
+	if sliceIndex >= 0 && sliceIndex < len(ctx.Brain.responseHistory) {
+		return ctx.Brain.responseHistory[sliceIndex]
+	}
+
+	return "unknown"
+}
+
 type BotNode struct {
 	Name string
 }
@@ -152,7 +182,7 @@ func (n *SetNode) Process(ctx *processCtx) string {
 	val := strings.TrimSpace(valBuilder.String())
 
 	if strings.ToLower(n.Name) == "topic" {
-		ctx.Brain.currentTopic = Normalize(val)
+		ctx.Brain.currentTopic = NormalizePattern(val)
 	}
 	ctx.Brain.predicates[n.Name] = val
 
@@ -277,10 +307,18 @@ type Topic struct {
 	Categories []Category `xml:"category"`
 }
 
+type Pattern struct {
+	Content string `xml:",innerxml"`
+}
+
+type That struct {
+	Content string `xml:",innerxml"`
+}
+
 // Category represents a single AIML Category (pattern-template pair)
 type Category struct {
-	Pattern string `xml:"pattern"`
-	That string `xml:"that,omitempty"`
+	Pattern Pattern `xml:"pattern"`
+	That That `xml:"that,omitempty"`
 	Template Template `xml:"template"`
 	Topic string // Not an XML tag, set manually after parsing
 }
@@ -383,6 +421,24 @@ func parseAIMLNodes(d *xml.Decoder, stopTag string) ([]AIMLNode, error) {
 			case "think":
 				children, pErr := parseAIMLNodes(d, "think")
 				node, parseErr = &ThinkNode{Children: children}, pErr
+			case "request":
+				index := 1
+				for _, attr := range tok.Attr {
+					if attr.Name.Local == "index" {
+						fmt.Sscanf(attr.Value, "%d", &index)
+					}
+				}
+				node = &RequestNode{Index: index}
+				d.Token()
+			case "response":
+				index := 1
+				for _, attr := range tok.Attr {
+					if attr.Name.Local == "index" {
+						fmt.Sscanf(attr.Value, "%d", &index)
+					}
+				}
+				node = &ResponseNode{Index: index}
+				d.Token()
 			case "bot":
 				var name string
 				for _, attr := range tok.Attr {

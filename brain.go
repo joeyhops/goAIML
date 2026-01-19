@@ -10,11 +10,16 @@ import (
 	"encoding/xml"
 )
 
+const historySize = 35
+
 type Brain struct {
 	categories []Category
 	predicates map[string]string // Store bot predicates (variables)
 	botProperties map[string]string // Store bot specific properties
 	maps map[string]map[string]string // mapName -> key -> value
+	sets map[string][]string // setName -> []words
+	requestHistory []string
+	responseHistory []string
 	currentTopic string
 	lastResponse string // Store last bot response for <that> matching
 }
@@ -40,6 +45,9 @@ func NewBrain() *Brain {
 		predicates: make(map[string]string),
 		botProperties: botProps,
 		maps: make(map[string]map[string]string),
+		sets: make(map[string][]string),
+		requestHistory: make([]string, 0, historySize),
+		responseHistory: make([]string, 0, historySize),
 		currentTopic: "*",
 		lastResponse: "",
 	}
@@ -80,6 +88,35 @@ func (b *Brain) LoadMap(filename string) error {
 	return nil
 }
 
+func (b *Brain) LoadSet(filename string) error {
+	file, err := os.Open(filename)
+	if err != nil {
+		return fmt.Errorf("failed to open set file: '%s': %w", filename, err)
+	}
+	defer file.Close()
+
+	setName := strings.ToUpper(strings.TrimSuffix(filepath.Base(filename), filepath.Ext(filename)))
+
+	if _, ok := b.sets[setName]; !ok {
+		b.sets[setName] = []string{}
+	}
+
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		word := strings.TrimSpace(scanner.Text())
+		if word != "" {
+			b.sets[setName] = append(b.sets[setName], strings.ToUpper(word))
+		}
+	}
+
+	if err := scanner.Err(); err != nil {
+		return fmt.Errorf("error reading set file '%s': %w", filename, err)
+	}
+
+	fmt.Printf("Loaded set '%s' with %d entires.\n", setName, len(b.sets[setName]))
+	return nil
+}
+
 func (b *Brain) LoadAIML(filename string) error {
 	file, err := os.Open(filename)
 	if err != nil {
@@ -106,8 +143,9 @@ func (b *Brain) LoadAIML(filename string) error {
 
 	// Add topic-level categories
 	for _, topic := range aiml.Topics {
+		topicName := NormalizePattern(topic.Name)
 		for _, cat := range topic.Categories {
-			cat.Topic = Normalize(topic.Name)
+			cat.Topic = topicName
 			b.categories = append(b.categories, cat)
 		}
 	}
@@ -117,6 +155,22 @@ func (b *Brain) LoadAIML(filename string) error {
 
 func (b *Brain) Respond(input string) string {
 	response := b.respondWithDepth(input, 0)
+
+	cleanResponse := NormalizeInput(response)
+	cleanInput := NormalizeInput(input)
+
+	// Record Chat History
+	// Prepend new input to request history
+	b.requestHistory = append([]string{cleanInput}, b.requestHistory...)
+	// History too long?
+	if len(b.requestHistory) > historySize {
+		b.requestHistory = b.requestHistory[:historySize]
+	}
+
+	b.responseHistory = append([]string{cleanResponse}, b.responseHistory...)
+	if len(b.responseHistory) > historySize {
+		b.responseHistory = b.responseHistory[:historySize]
+	}
 
 	// Strip XML from response (then store <that>)
 	b.lastResponse = strings.TrimSpace(stripXMLTags(response))
@@ -131,9 +185,9 @@ func (b *Brain) respondWithDepth(input string, depth int) string {
 		return "Error: Max recursion depth exceeded"
 	}
 
-	normalized := Normalize(input)
-	normalizedThat := Normalize(b.lastResponse)
-	normalizedTopic := Normalize(b.currentTopic)	
+	normalized := NormalizeInput(input)
+	normalizedThat := NormalizeInput(b.lastResponse)
+	normalizedTopic := NormalizeInput(b.currentTopic)	
 
 	var bestMatch *Category
 	var bestResult MatchResult
@@ -145,15 +199,17 @@ func (b *Brain) respondWithDepth(input string, depth int) string {
 	for i := range b.categories {
 		cat := &b.categories[i]
 
+		normalizedPattern := NormalizePattern(cat.Pattern.Content)
+		normalizedCatThat := NormalizePattern(cat.That.Content)
+		normalizedCatTopic := NormalizePattern(cat.Topic)
+
 		// Topic must match first
-		catTopic := Normalize(cat.Topic)
-		topicResult := PatternMatch(catTopic, normalizedTopic)
+		topicResult := PatternMatch(b, normalizedCatTopic, normalizedTopic)
 		if !topicResult.Matched {
 			continue
 		}
 
-		pattern := Normalize(cat.Pattern)
-		patternResult := PatternMatch(pattern, normalized)
+		patternResult := PatternMatch(b, normalizedPattern, normalized)
 		if !patternResult.Matched {
 			continue
 		}
@@ -161,15 +217,14 @@ func (b *Brain) respondWithDepth(input string, depth int) string {
 		currentScore := patternResult.Score
 
 		// Topic match is more specific than wildcard topic
-		if catTopic != "*" {
+		if normalizedCatTopic != "*" {
 			currentScore += 10000
 		}
 
 		var currentThatStars []string
 		// check if <that> matches (if present in category)
-		if cat.That != "" {
-			thatPattern := Normalize(cat.That)
-			thatResult := PatternMatch(thatPattern, normalizedThat)
+		if cat.That.Content != "" {
+			thatResult := PatternMatch(b, normalizedCatThat, normalizedThat)
 
 			if !thatResult.Matched {
 				continue // This category doesn't match because <that> doesn't match

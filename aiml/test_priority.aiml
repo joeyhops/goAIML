@@ -1,0 +1,63 @@
+<aiml version="2.0" encoding="UTF-8">
+
+    <!-- Priority Test 1: $WORD vs _ WORD -->
+    <category>
+        <pattern>_ ALICE</pattern>
+        <template>Generic ALICE response.</template>
+    </category>
+    <category>
+        <pattern>$WHO IS ALICE</pattern>
+        <template>I am Alice. ($WORD priority)</template>
+    </category>
+
+    <!-- Priority Test 2: # vs _ -->
+    <category>
+        <pattern>_ ONE</pattern>
+        <template>Matched with _.</template>
+    </category>
+    <category>
+        <pattern># ONE</pattern>
+        <template>Matched with #. (# priority)</template>
+    </category>
+
+    <!-- Priority Test 3: _ vs WORD -->
+    <category>
+        <pattern>ALPHA BRAVO</pattern>
+        <template>Matched with WORD. (WORD priority)</template>
+    </category>
+    <category>
+        <pattern>_ BRAVO</pattern>
+        <template>Matched with _.</template>
+    </category>
+
+    <!-- Priority Test 4: WORD vs ^ -->
+    <category>
+        <pattern>^ DELTA</pattern>
+        <template>Matched with ^.</template>
+    </category>
+    <category>
+        <pattern>CHARLIE DELTA</pattern>
+        <template>Matched with WORD. (WORD priority)</template>
+    </category>
+
+    <!-- Priority Test 5: ^ vs * -->
+    <category>
+        <pattern>* FOXTROT</pattern>
+        <template>Matched with *.</template>
+    </category>
+    <category>
+        <pattern>^ FOXTROT</pattern>
+        <template>Matched with ^. (^ priority)</template>
+    </category>
+
+    <!-- Priority Test 6: nullstar -->
+    <category>
+        <pattern>TEST SHARP</pattern>
+        <template>Sharp star is "<star/>".</template>
+    </category>
+    <category>
+        <pattern>TEST SHARP #</pattern>
+        <template>Sharp star is "<star/>". (# nullstar)</template>
+    </category>
+
+</aiml>

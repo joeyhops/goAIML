@@ -1,0 +1,47 @@
+<aiml version="2.0" encoding="UTF-8">
+
+    <!-- Testing _ and * (one or more) -->
+    <category>
+        <pattern>TEST ONE _</pattern>
+        <template>
+            The underscore matched "<star/>".
+        </template>
+    </category>
+
+    <category>
+        <pattern>TEST TWO * *</pattern>
+        <template>
+            The stars matched "<star index="1"/>" and "<star index="2"/>".
+        </template>
+    </category>
+
+    <!-- Testing ^ and # (zero or more) -->
+    <category>
+        <pattern>SAY ^</pattern>
+        <template>
+            You said "<star/>".
+        </template>
+    </category>
+
+    <category>
+        <pattern># HELLO #</pattern>
+        <template>
+            Matched with hashes. Star 1: "<star index="1"/>". Star 2: "<star index="2"/>".
+        </template>
+    </category>
+    
+    <!-- Original thatstar test, using the correct wildcard -->
+    <category>
+        <pattern>REMEMBER THE PHRASE *</pattern>
+        <template>Okay, I will remember <star/>.</template>
+    </category>
+
+    <category>
+        <pattern>WHAT WAS THE SECOND WORD</pattern>
+        <that>OKAY I WILL REMEMBER _ _ _</that>
+        <template>
+            The second word you asked me to remember was "<thatstar index="2"/>".
+        </template>
+    </category>
+
+</aiml>

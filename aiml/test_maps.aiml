@@ -1,0 +1,17 @@
+<aiml version="2.0" encoding="UTF-8">
+
+    <category>
+        <pattern>WHAT IS THE CAPITAL OF *</pattern>
+        <template>
+            The capital of <star/> is <map name="capitals"><star/></map>.
+        </template>
+    </category>
+
+    <category>
+        <pattern>WHAT ABOUT COLORADO</pattern>
+        <template>
+            <srai>WHAT IS THE CAPITAL OF COLORADO</srai>
+        </template>
+    </category>
+
+</aiml>
